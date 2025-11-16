@@ -1,0 +1,331 @@
+<!-- Save as index.html and open in browser (or use VS Code Live Server) -->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CRUD Application (Vanilla JS + localStorage)</title>
+  <style>
+    :root{
+      --accent:#2b6cb0;
+      --muted:#666;
+      --card-bg:#fff;
+      --bg:#f3f6fb;
+      --danger:#e53e3e;
+      --success:#2f855a;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    body{margin:0;background:var(--bg);padding:28px;color:#222}
+    .container{max-width:980px;margin:0 auto}
+    header{display:flex;align-items:center;justify-content:space-between;margin-bottom:18px}
+    h1{font-size:20px;margin:0}
+    .card{background:var(--card-bg);border-radius:12px;box-shadow:0 6px 18px rgba(20,30,60,0.06);padding:18px}
+    form{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+    form .full{grid-column:span 3}
+    label{font-size:12px;color:var(--muted);display:block;margin-bottom:6px}
+    input[type="text"],input[type="email"],select{width:100%;padding:8px;border-radius:8px;border:1px solid #e6eef8;font-size:14px}
+    .actions{display:flex;gap:8px;align-items:center}
+    button{cursor:pointer;padding:8px 12px;border-radius:8px;border:0;background:var(--accent);color:white;font-weight:600}
+    button.ghost{background:transparent;color:var(--accent);border:1px solid rgba(43,108,176,0.12)}
+    button.danger{background:var(--danger)}
+    .toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px}
+    .search{margin-left:auto;display:flex;gap:8px;align-items:center}
+    input.searchbox{padding:8px;border-radius:8px;border:1px solid #e6eef8}
+    table{width:100%;border-collapse:collapse;margin-top:8px}
+    th,td{padding:8px 10px;text-align:left;border-bottom:1px solid #f0f4fb;font-size:14px}
+    td.actions{white-space:nowrap}
+    .badge{display:inline-block;padding:4px 8px;border-radius:999px;font-size:12px}
+    .small{font-size:13px;color:var(--muted)}
+    .center{text-align:center}
+    footer{margin-top:18px;font-size:13px;color:var(--muted)}
+    @media (max-width:800px){
+      form{grid-template-columns:1fr; }
+      .search{margin-left:0}
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>CRUD Application (Students)</h1>
+      <div class="small">Using localStorage • HTML / CSS / JavaScript</div>
+    </header>
+
+    <section class="card" aria-label="Create or update record">
+      <form id="recordForm" autocomplete="off">
+        <div>
+          <label for="name">Name</label>
+          <input id="name" name="name" type="text" placeholder="e.g., Anuradha Verma" required>
+        </div>
+        <div>
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" placeholder="e.g., anu@example.com" required>
+        </div>
+        <div>
+          <label for="course">Course</label>
+          <input id="course" name="course" type="text" placeholder="e.g., B.Tech" required>
+        </div>
+
+        <div class="full">
+          <label for="notes">Notes</label>
+          <input id="notes" name="notes" type="text" placeholder="Optional notes" >
+        </div>
+
+        <div class="full actions" style="justify-content:flex-end;">
+          <input type="hidden" id="recordId" value="">
+          <button type="submit" id="saveBtn">Create</button>
+          <button type="button" id="resetBtn" class="ghost">Reset</button>
+        </div>
+      </form>
+    </section>
+
+    <section style="margin-top:12px;">
+      <div class="toolbar">
+        <div class="small">Records</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <button id="clearAll" class="ghost">Clear All</button>
+        </div>
+
+        <div class="search">
+          <label class="small" for="filter">Search:</label>
+          <input id="filter" class="searchbox" placeholder="search by name, email or course">
+        </div>
+      </div>
+
+      <div class="card" id="listCard">
+        <table aria-label="records table">
+          <thead>
+            <tr>
+              <th style="width:56px">#</th>
+              <th>Name</th>
+              <th>Email</th>
+              <th>Course</th>
+              <th>Notes</th>
+              <th class="center">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="recordsTbody">
+            <!-- rows inserted here -->
+          </tbody>
+        </table>
+
+        <div id="noRecords" class="center small" style="padding:12px;display:none">No records yet. Add some above.</div>
+      </div>
+    </section>
+
+    <footer class="small">
+      Tip: Use the form to create a record. Click edit to load into the form, update, then click <strong>Create / Update</strong>.
+    </footer>
+  </div>
+
+<script>
+/*
+  Simple CRUD with localStorage.
+  Key: 'crud_records_v1'
+  Record format: { id: number, name: string, email: string, course: string, notes: string, createdAt: timestamp }
+*/
+
+const STORAGE_KEY = 'crud_records_v1';
+
+const form = document.getElementById('recordForm');
+const nameInput = document.getElementById('name');
+const emailInput = document.getElementById('email');
+const courseInput = document.getElementById('course');
+const notesInput = document.getElementById('notes');
+const recordIdInput = document.getElementById('recordId');
+const saveBtn = document.getElementById('saveBtn');
+const resetBtn = document.getElementById('resetBtn');
+const tbody = document.getElementById('recordsTbody');
+const noRecords = document.getElementById('noRecords');
+const filterInput = document.getElementById('filter');
+const clearAllBtn = document.getElementById('clearAll');
+
+let records = loadRecords();
+
+function loadRecords(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if(!raw) return [];
+    return JSON.parse(raw);
+  }catch(e){
+    console.error('Failed to parse records', e);
+    return [];
+  }
+}
+
+function saveRecords(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+  renderTable();
+}
+
+function generateId(){
+  // simple incremental id based on timestamp + random
+  return Date.now() + Math.floor(Math.random()*1000);
+}
+
+function resetForm(){
+  form.reset();
+  recordIdInput.value = '';
+  saveBtn.textContent = 'Create';
+}
+
+resetBtn.addEventListener('click', (e)=>{
+  e.preventDefault();
+  resetForm();
+});
+
+form.addEventListener('submit', (e)=>{
+  e.preventDefault();
+  const name = nameInput.value.trim();
+  const email = emailInput.value.trim();
+  const course = courseInput.value.trim();
+  const notes = notesInput.value.trim();
+
+  if(!name || !email || !course){
+    alert('Name, Email and Course are required.');
+    return;
+  }
+
+  const idVal = recordIdInput.value;
+  if(idVal){
+    // Update
+    const idx = records.findIndex(r => String(r.id) === String(idVal));
+    if(idx === -1){
+      alert('Record not found for update.');
+      return;
+    }
+    records[idx] = {
+      ...records[idx],
+      name, email, course, notes,
+      updatedAt: new Date().toISOString()
+    };
+    saveRecords();
+    resetForm();
+  } else {
+    // Create
+    const newRec = {
+      id: generateId(),
+      name, email, course, notes,
+      createdAt: new Date().toISOString()
+    };
+    records.unshift(newRec); // newest first
+    saveRecords();
+    resetForm();
+  }
+});
+
+function renderTable(){
+  // Apply filter
+  const q = filterInput.value.trim().toLowerCase();
+  const filtered = records.filter(r => {
+    if(!q) return true;
+    return (r.name||'').toLowerCase().includes(q)
+        || (r.email||'').toLowerCase().includes(q)
+        || (r.course||'').toLowerCase().includes(q)
+        || (r.notes||'').toLowerCase().includes(q);
+  });
+
+  tbody.innerHTML = '';
+  if(filtered.length === 0){
+    noRecords.style.display = 'block';
+  } else {
+    noRecords.style.display = 'none';
+    filtered.forEach((r, index) => {
+      const tr = document.createElement('tr');
+
+      const sn = document.createElement('td');
+      sn.textContent = index + 1;
+      tr.appendChild(sn);
+
+      const tName = document.createElement('td');
+      tName.innerHTML = `<strong>${escapeHtml(r.name)}</strong><div class="small">${r.createdAt ? formatDate(r.createdAt) : ''}</div>`;
+      tr.appendChild(tName);
+
+      const tEmail = document.createElement('td');
+      tEmail.textContent = r.email || '';
+      tr.appendChild(tEmail);
+
+      const tCourse = document.createElement('td');
+      tCourse.textContent = r.course || '';
+      tr.appendChild(tCourse);
+
+      const tNotes = document.createElement('td');
+      tNotes.textContent = r.notes || '';
+      tr.appendChild(tNotes);
+
+      const tActions = document.createElement('td');
+      tActions.className = 'actions center';
+      tActions.style.width = '220px';
+
+      const editBtn = document.createElement('button');
+      editBtn.className = 'ghost';
+      editBtn.textContent = 'Edit';
+      editBtn.addEventListener('click', ()=>loadToForm(r.id));
+      tActions.appendChild(editBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'danger';
+      delBtn.textContent = 'Delete';
+      delBtn.style.marginLeft = '8px';
+      delBtn.addEventListener('click', ()=>deleteRecord(r.id));
+      tActions.appendChild(delBtn);
+
+      tr.appendChild(tActions);
+      tbody.appendChild(tr);
+    });
+  }
+}
+
+function loadToForm(id){
+  const rec = records.find(r=> String(r.id) === String(id));
+  if(!rec) return alert('Record not found.');
+  nameInput.value = rec.name || '';
+  emailInput.value = rec.email || '';
+  courseInput.value = rec.course || '';
+  notesInput.value = rec.notes || '';
+  recordIdInput.value = rec.id;
+  saveBtn.textContent = 'Update';
+  window.scrollTo({top:0, behavior:'smooth'});
+}
+
+function deleteRecord(id){
+  if(!confirm('Are you sure you want to delete this record?')) return;
+  records = records.filter(r => String(r.id) !== String(id));
+  saveRecords();
+}
+
+clearAllBtn.addEventListener('click', ()=>{
+  if(!records.length) return alert('No records to clear.');
+  if(!confirm('Delete ALL records? This cannot be undone.')) return;
+  records = [];
+  saveRecords();
+});
+
+filterInput.addEventListener('input', renderTable);
+
+function escapeHtml(s){
+  if(!s) return '';
+  return s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+}
+
+function formatDate(iso){
+  try{
+    const d = new Date(iso);
+    return d.toLocaleString();
+  }catch(e){return iso}
+}
+
+// initialize with sample default if none exist (optional)
+if(!records.length){
+  // Uncomment next lines to insert sample data on first load:
+  // records = [
+  //   { id: generateId(), name: 'Ram Kumar', email: 'ram@example.com', course:'BTech', notes:'First year', createdAt: new Date().toISOString() },
+  // ];
+  // saveRecords();
+}
+
+renderTable();
+
+</script>
+</body>
+</html>
